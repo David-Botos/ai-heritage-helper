@@ -26,7 +26,7 @@ It holds details about living people and can recognise faces in photos. Check th
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Some parts have their own terms:
+Made by [David Botos](https://github.com/David-Botos). MIT, see [LICENSE](LICENSE). Some parts have their own terms:
 
 - GSAP, installed from npm, has its own [no-charge licence](https://gsap.com/standard-license), which isn't open source.
 - The genealogy skill in `.claude/skills` is MIT, by Stas Kulesh.
