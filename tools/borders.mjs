@@ -5,6 +5,7 @@
 //   node tools/borders.mjs                 the coasts, and the years the archive needs
 //   node tools/borders.mjs 1815 1783       only these years, to add older ones
 //   node tools/borders.mjs --build         the years the archive needs, if HISTORICAL_BORDERS=1. Every build runs this
+//                                          and keeps the result in .next/cache until this file changes
 //
 // Historical outlines come from aourednik/historical-basemaps (GPL-3.0),
 // so they are never committed here; coasts from world-atlas and
@@ -12,7 +13,8 @@
 // their own, rougher coasts, so only the inland borders are kept: the coast comes from one place.
 // Downloads land outside the repository; only the finished files are written into it.
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -142,6 +144,13 @@ function history(raw, lines, onLand) {
 
 const forBuild = process.argv.includes("--build");
 if (forBuild && process.env.HISTORICAL_BORDERS !== "1") process.exit(0);
+// Working these out takes minutes on a small build machine. Vercel keeps .next/cache from one build to the next.
+const saved = at(`.next/cache/borders-${createHash("sha256").update(readFileSync(new URL(import.meta.url))).digest("hex").slice(0, 16)}`);
+if (forBuild && existsSync(join(saved, "SOURCE.md"))) {
+  cpSync(saved, at("public/borders"), { recursive: true });
+  console.log("Historical borders: used the ones from an earlier build.");
+  process.exit(0);
+}
 const years = forBuild ? DEFAULT : process.argv.slice(2).map(Number).filter((y) => y > 0), wanted = years.length ? years : DEFAULT;
 mkdirSync(at("public/borders"), { recursive: true });
 const work = mkdtempSync(join(tmpdir(), "borders-"));
@@ -181,5 +190,6 @@ for degrees (100 for the rough shapes).
 The outlines are stored here, not fetched from outside at run time, so nobody else learns where this
 family lived.
 `);
+  if (forBuild) cpSync(at("public/borders"), saved, { recursive: true });
   console.log(`Wrote ${wanted.join(", ")}. Any new year also goes in YEARS in lib/borders.ts.`);
 } finally { rmSync(work, { recursive: true, force: true }); }
