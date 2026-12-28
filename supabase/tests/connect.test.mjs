@@ -1,0 +1,27 @@
+import {PGlite} from '@electric-sql/pglite';import fs from 'fs';
+// A member's own Claude: who may save, under whose name, what stays closed, and undo.
+const M=new URL('../migrations/',import.meta.url),db=new PGlite();
+await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('t.uid',true),'')::uuid$$;grant usage on schema auth to authenticated,service_role;create schema storage;create table storage.buckets(id text,name text,public bool,file_size_limit bigint);create table storage.objects(id int,bucket_id text,name text);alter default privileges in schema public grant all on tables to anon,authenticated,service_role;alter default privileges in schema public grant execute on functions to anon,authenticated,service_role;grant usage on schema public to anon,authenticated,service_role;`);
+for(const f of fs.readdirSync(M).sort())await db.exec(fs.readFileSync(new URL(f,M),'utf8'));
+const U=n=>`00000000-0000-4000-8000-0000000000${n}`,O=U(11),E=U(12),V=U(13),X=U(14),F=U(15),A=U(31);
+let pass=0,fail=0;const ok=(n,c,x)=>{c?pass++:(fail++,console.log('FAIL',n,JSON.stringify(x)))};
+await db.exec(`insert into auth.users values('${O}','o@x',now()),('${E}','e@x',now()),('${V}','v@x',now()),('${X}','x@x',now()),('${F}','f@x',now());insert into people(id,display_name,bio_md) values('${A}','Ana Reed','She sang.');insert into members(user_id,role) values('${O}','owner'),('${E}','editor'),('${V}','viewer'),('${F}','editor')`);
+const as=async(uid,q,v=[],{role='authenticated',claude=true}={})=>{await db.exec(`reset role;select set_config('t.uid','${uid??''}',false),set_config('request.jwt.claims','${claude?'{"client_id":"c1"}':'{}'}',false);set role ${role}`);try{return (await db.query(q,v)).rows}catch(e){return e.code+' '+e.message}finally{await db.exec('reset role')}};
+const one=async q=>(await db.query(q)).rows[0],no=x=>/^42501/.test(x),bad=x=>typeof x==='string';
+const save=async(uid,c,o={})=>{const r=await as(uid,'select save_with_claude($1,$2,$3) r',[o.note??'test note',JSON.stringify(c),'check' in o?o.check:false],o);return bad(r)?r:r[0].r};
+const add=[{add:'people',as:'b',row:{display_name:'Ben Reed'}},{add:'claims',as:'c',row:{statement:'s',grade:'probable'}},{add:'parent_child',row:{parent_id:A,child_id:'$b',claim_id:'$c'}}],count=async()=>(await one('select count(*)::int n from people')).n;
+ok('check',/^FT001/.test(await save(E,add,{check:true})));ok('no answer means check',/^FT001/.test(await save(E,add,{check:null})));ok('nothing kept',await count()===1&&(await one('select count(*)::int n from change_sets')).n===0);
+ok('viewer',no(await save(V,add)));ok('stranger',no(await save(X,add)));ok('signed out',no(await save(null,add,{role:'anon'})));ok('service',no(await save(E,add,{role:'service_role'})));ok('app sign-in',no(await save(E,add,{claude:false})));
+const s=await save(E,add);ok('saved',s.saved&&s.ids.b,s);const set=await one(`select * from change_sets where id=${s.saved}`);ok('under their name',set.made_by===E&&set.made_with==='claude'&&set.key_id===null,set);
+ok('they see it',(await as(E,'select * from change_sets')).length===1);ok('another editor does not',(await as(F,'select * from change_sets')).length===0);ok('owner does',(await as(O,'select * from change_sets')).length===1);
+for(const [n,c] of [['members',[{add:'members',row:{user_id:X,role:'owner'}}]],['keys',[{add:'upload_keys',row:{name:'x'}}]],['delete',[{delete:'people',key:{id:A}}]],['portrait',[{edit:'people',key:{id:A},set:{portrait_path:'x'}}]],['link',[{add:'repositories',row:{name:'x',url:'javascript:1'}}]],['atomic',[{add:'people',row:{display_name:'Z'}},{add:'people',row:{nope:1}}]],['none',[]]])ok(n,bad(await save(E,c)));
+ok('no note',bad(await save(E,add,{note:''})));ok('nothing leaked',await count()===2);
+ok('another editor cannot undo',no(await as(F,`select undo_change(${s.saved})`)));ok('undo',!bad(await as(E,`select undo_change(${s.saved})`,[],{claude:false}))&&await count()===1);
+await as(F,`select add_memory(array['${A}']::uuid[],'She liked to dance.',null)`,[],{claude:false});const m=(await one('select id from documents where memory_by is not null')).id;
+ok('memory words stay',bad(await save(E,[{edit:'documents',key:{id:m},set:{transcript:'x'}}]))&&bad(await save(O,[{edit:'documents',key:{id:m},set:{memory_by:'x'}}])));ok('memory marked read',!!(await save(E,[{edit:'documents',key:{id:m},set:{to_read:false}}])).saved);
+const tr=(uid,o)=>as(uid,`select translate_with_claude('id','[{"from":"She sang.","to":"Dia bernyanyi."}]') n`,[],o),un=(uid,o)=>as(uid,`select untranslated_with_claude('id') r`,[],o);
+ok('untranslated',(await un(E))[0].r.some(x=>x.text==='She sang.'));for(const f of [tr,un]){ok('viewer',no(await f(V)));ok('stranger',no(await f(X)));ok('app',no(await f(E,{claude:false})));ok('anon',no(await f(null,{role:'anon'})))}
+ok('translate',(await tr(E))[0].n===1&&!(await un(E))[0].r.some(x=>x.text==='She sang.'));
+for(const q of [`select private.apply_changes(1,'[]',true)`,`select private.keep_translations('id','[]')`,`select texts_to_translate('id')`])ok('closed '+q,no(await as(O,q)));
+await db.exec(`delete from members where user_id='${E}'`);ok('removed from the family',no(await save(E,add))&&(await as(E,'select * from people')).length===0);
+console.log('pass',pass,'fail',fail);process.exitCode=fail?1:0;

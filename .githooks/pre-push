@@ -1,0 +1,3 @@
+#!/bin/sh
+# This repository is public. Stops a push that would put someone in the family into it. See tools/check-private.mjs.
+exec node --no-warnings tools/check-private.mjs

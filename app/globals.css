@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@theme {
+  --color-pine: #0f3a2e; --color-pine-deep: #0a2a21; --color-moss: #2c6650; --color-leaf: #a9d6a0;
+  --color-paper: #f4f8ec; --color-ink: #12241d; --color-fern: #4b6558; --color-coral: #ff8463;
+  --font-sans: var(--font-ui), system-ui, sans-serif; --font-read: var(--font-doc), Georgia, serif;
+}
+html, body { height: 100%; }
+body { background: var(--color-pine); color: var(--color-paper); font-family: var(--font-sans); font-size: 16px; line-height: 1.5; overflow-x: clip; }
+:focus-visible { outline: 3px solid var(--color-coral); outline-offset: 2px; }
+button, a, summary { touch-action: manipulation; }
+button { cursor: pointer; }
+@keyframes page-time { from { transform: scaleX(0); } }
