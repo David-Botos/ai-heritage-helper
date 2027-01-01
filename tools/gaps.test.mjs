@@ -49,6 +49,11 @@ ok("the story goes on the crossing", crossing.event_id === U(101) && crossing.ki
 ok("someone else's move isn't theirs", (await gaps(U(12))).moves_without_a_story.length === 0);
 ok("one person's own gaps", (await gaps(U(11))).events_without_a_place.length === 1 && (await gaps(U(12))).events_without_a_place.length === 0);
 ok("nobody yet", (await gaps(undefined, {})).moves_without_a_story.length === 0);
+// An answer holds 1000 rows at most. Ben's only event is the last of 600, each with Ana twice, so his link is past the 1000th.
+const big = family([...Array.from({ length: 599 }, () => [1, "birth", HOME, 1900]), [2, "birth", HOME, 1930]]);
+big.event_people = big.event_people.flatMap((r) => (r.person_id === U(11) ? [r, { ...r, role: "named" }] : [r]));
+const capped = async (...q) => (await reader(big)(...q)).slice(0, 1000), all = await research({ rows: capped, untranslated: async () => [] }).gaps();
+ok("more than 1000 links", big.event_people.length > 1000 && !all.people_with_no_place_at_all.length, all.people_with_no_place_at_all);
 const sizes = [], many = await inParts(async (_, w) => { sizes.push(w.id.length); return w.id; })("people", { id: Array.from({ length: 250 }, (_, i) => i) });
 ok("asked for in parts", sizes.join() === "100,100,50" && many.length === 250 && many[249] === 249, sizes);
 
